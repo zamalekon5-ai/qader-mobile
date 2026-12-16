@@ -1,16 +1,12 @@
 name: Qader iOS build (App Store)
-# Same route as Ghawi: GitHub's Mac machines, temporary Apple Distribution certificate + App Store
-# profile per run (codemagic-cli-tools), revoked at the end. Upload to App Store Connect / TestFlight
-# only once the app record exists (.github/qader-asc-upload = yes).
-# Secrets (Settings → Secrets and variables → Actions): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+# Builds on GitHub's Mac machines (no Mac needed) and uploads to App Store Connect / TestFlight.
+# One-time secrets (Settings → Secrets → Actions): APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (full text of the .p8 file).
+# Signing: a temporary Apple Distribution certificate + App Store profile are created for each run via the
+# App Store Connect API (codemagic-cli-tools) and the certificate is revoked again at the end.
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths-ignore: ['.github/workflows/qader-assets.yml', '.github/workflows/qader-android.yml', 'store/**']
-concurrency:
-  group: ios-signing
-  cancel-in-progress: false
+    branches: ['release/qader']
 jobs:
   build:
     runs-on: macos-15-intel
@@ -33,34 +29,28 @@ jobs:
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
         run: |
-          [ -n "$ASC_KEY_P8" ] || { echo "::error::Secret ASC_KEY_P8 is missing in this repo"; exit 1; }
           mkdir -p ~/private_keys
+          # Rebuild a clean PEM whatever way the key was pasted (lost line breaks, spaces, \r)
           body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t')
           { echo '-----BEGIN PRIVATE KEY-----'; printf '%s' "$body" | fold -w 64; echo; echo '-----END PRIVATE KEY-----'; } > ~/private_keys/AuthKey.p8
-          openssl pkey -in ~/private_keys/AuthKey.p8 -noout && echo "key OK" || { echo "::error::ASC_KEY_P8 is not a valid private key"; exit 1; }
+          openssl pkey -in ~/private_keys/AuthKey.p8 -noout && echo "key OK" || { echo "::error::ASC_KEY_P8 is not a valid private key — paste the .p8 file text again"; exit 1; }
           echo "APP_STORE_CONNECT_PRIVATE_KEY=@file:$HOME/private_keys/AuthKey.p8" >> $GITHUB_ENV
       - name: Signing (temporary distribution certificate + App Store profile)
         run: |
-          set -o pipefail
           pip3 install --break-system-packages -q codemagic-cli-tools || pip3 install -q codemagic-cli-tools
           openssl genrsa -out ~/private_keys/cert_key.pem 2048 2>/dev/null
           keychain initialize
           app-store-connect bundle-ids create "$BUNDLE_ID" --name Qader --platform IOS || echo 'bundle id already exists'
           app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE \
-            --certificate-key=@file:$HOME/private_keys/cert_key.pem --create 2>&1 | tee $HOME/private_keys/signing.log
+            --certificate-key=@file:$HOME/private_keys/cert_key.pem --create
           keychain add-certificates
           xcode-project use-profiles --project ios/App/App.xcodeproj
       - name: Build number
         run: sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $(( ${{ github.run_number }} + 1 ));/" ios/App/App.xcodeproj/project.pbxproj
       - name: Archive and export .ipa
         run: xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
-      - name: Upload to App Store Connect (TestFlight) — only once the app record exists
-        run: |
-          if [ "$(tr -d ' \n' < .github/qader-asc-upload 2>/dev/null)" = yes ]; then
-            app-store-connect publish --path "$(ls build/ios/ipa/*.ipa | head -1)"
-          else
-            echo "Upload skipped (.github/qader-asc-upload is not 'yes'). Build compiled and signed OK."
-          fi
+      - name: Upload to App Store Connect (TestFlight)
+        run: app-store-connect publish --path "$(ls build/ios/ipa/*.ipa | head -1)"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -70,8 +60,8 @@ jobs:
       - name: Revoke the temporary certificate
         if: always()
         run: |
-          [ -f ~/private_keys/signing.log ] || exit 0
-          for id in $(grep -oE 'Created Signing Certificate [A-Z0-9]+' ~/private_keys/signing.log | awk '{print $4}'); do
+          [ -f ~/private_keys/cert_key.pem ] || exit 0
+          for id in $(app-store-connect certificates list --json --certificate-key=@file:$HOME/private_keys/cert_key.pem --type IOS_DISTRIBUTION DISTRIBUTION 2>/dev/null | python3 -c 'import json,sys; [print(c["id"]) for c in json.load(sys.stdin)]' 2>/dev/null); do
             app-store-connect certificates delete "$id" || true
           done
       - if: always()

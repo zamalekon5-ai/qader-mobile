@@ -69,14 +69,14 @@
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>«قادر» بيستخدم الكاميرا في مكالمة الفيديو وفي قراءة الورق والصور ليك.</string>
+	<string>قادر بيستخدم الكاميرا في مكالمات الفيديو مع مترجم الإشارة، وفي قراية الفلوس والورق ليك.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>«قادر» بيستخدم الميكروفون عشان تتكلم بصوتك وتظهر الكلام مكتوب على الشاشة.</string>
+	<string>قادر بيستخدم الميكروفون عشان يحوّل الكلام لكلام مكتوب، وفي مكالمات الفيديو، وعشان تسجّل صوتك على لوحات التواصل.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>«قادر» بيحوّل الكلام لنص مكتوب عشان تقدر تقراه.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>«قادر» بيستخدم مكانك بس لما تدوس زرار الاستغاثة (SOS) عشان يوصل لجهات الطوارئ بتاعتك.</string>
+	<string>قادر بيحوّل الكلام اللي حواليك لكلام مكتوب على الشاشة عشان تقدر تقراه.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>«قادر» بيفتح الصور عشان تختار صورة ترفعها.</string>
+	<string>قادر بيخليك تختار صورة من موبايلك، زي صورة ورقة عايز تقراها.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>قادر بيستخدم مكانك بس لما تدوس زرار الطوارئ عشان يوصل لناسك، أو لما تشغّل تنبيه محطة النزول.</string>
 </dict>
 </plist>
