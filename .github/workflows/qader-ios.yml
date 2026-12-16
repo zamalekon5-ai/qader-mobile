@@ -1,0 +1,78 @@
+name: Qader iOS build (App Store)
+# Same route as Ghawi: GitHub's Mac machines, temporary Apple Distribution certificate + App Store
+# profile per run (codemagic-cli-tools), revoked at the end. Upload to App Store Connect / TestFlight
+# only once the app record exists (.github/qader-asc-upload = yes).
+# Secrets (Settings → Secrets and variables → Actions): ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['.github/workflows/qader-assets.yml', '.github/workflows/qader-android.yml', 'store/**']
+concurrency:
+  group: ios-signing
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    env:
+      APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.ASC_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      BUNDLE_ID: com.shefra360.qader
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use Xcode 26 (Apple requires the iOS 26 SDK for uploads)
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XC" ] || { echo "::error::No Xcode 26 on this runner"; ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$XC/Contents/Developer"; xcodebuild -version
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm install --no-audit --no-fund && npx cap sync ios
+      - name: App Store Connect API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          [ -n "$ASC_KEY_P8" ] || { echo "::error::Secret ASC_KEY_P8 is missing in this repo"; exit 1; }
+          mkdir -p ~/private_keys
+          body=$(printf '%s' "$ASC_KEY_P8" | sed -e 's/-----[A-Z ]*-----//g' | tr -d ' \r\n\t')
+          { echo '-----BEGIN PRIVATE KEY-----'; printf '%s' "$body" | fold -w 64; echo; echo '-----END PRIVATE KEY-----'; } > ~/private_keys/AuthKey.p8
+          openssl pkey -in ~/private_keys/AuthKey.p8 -noout && echo "key OK" || { echo "::error::ASC_KEY_P8 is not a valid private key"; exit 1; }
+          echo "APP_STORE_CONNECT_PRIVATE_KEY=@file:$HOME/private_keys/AuthKey.p8" >> $GITHUB_ENV
+      - name: Signing (temporary distribution certificate + App Store profile)
+        run: |
+          set -o pipefail
+          pip3 install --break-system-packages -q codemagic-cli-tools || pip3 install -q codemagic-cli-tools
+          openssl genrsa -out ~/private_keys/cert_key.pem 2048 2>/dev/null
+          keychain initialize
+          app-store-connect bundle-ids create "$BUNDLE_ID" --name Qader --platform IOS || echo 'bundle id already exists'
+          app-store-connect fetch-signing-files "$BUNDLE_ID" --type IOS_APP_STORE \
+            --certificate-key=@file:$HOME/private_keys/cert_key.pem --create 2>&1 | tee $HOME/private_keys/signing.log
+          keychain add-certificates
+          xcode-project use-profiles --project ios/App/App.xcodeproj
+      - name: Build number
+        run: sed -i '' "s/CURRENT_PROJECT_VERSION = [0-9]*;/CURRENT_PROJECT_VERSION = $(( ${{ github.run_number }} + 1 ));/" ios/App/App.xcodeproj/project.pbxproj
+      - name: Archive and export .ipa
+        run: xcode-project build-ipa --project ios/App/App.xcodeproj --scheme App
+      - name: Upload to App Store Connect (TestFlight) — only once the app record exists
+        run: |
+          if [ "$(tr -d ' \n' < .github/qader-asc-upload 2>/dev/null)" = yes ]; then
+            app-store-connect publish --path "$(ls build/ios/ipa/*.ipa | head -1)"
+          else
+            echo "Upload skipped (.github/qader-asc-upload is not 'yes'). Build compiled and signed OK."
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qader-ios-logs
+          path: /tmp/xcodebuild_logs/*.log
+          if-no-files-found: ignore
+      - name: Revoke the temporary certificate
+        if: always()
+        run: |
+          [ -f ~/private_keys/signing.log ] || exit 0
+          for id in $(grep -oE 'Created Signing Certificate [A-Z0-9]+' ~/private_keys/signing.log | awk '{print $4}'); do
+            app-store-connect certificates delete "$id" || true
+          done
+      - if: always()
+        run: rm -rf ~/private_keys

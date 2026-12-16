@@ -1,0 +1,46 @@
+name: Qader Android build (Google Play)
+# Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['.github/workflows/qader-assets.yml', '.github/workflows/qader-ios.yml', '.github/qader-asc-upload', 'store/**']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - run: npm install --no-audit --no-fund && npx cap sync android
+      - name: Version code
+        run: sed -i "s/versionCode [0-9]*/versionCode $(( ${{ github.run_number }} + 1 ))/" android/app/build.gradle
+      - name: Upload keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: if [ -n "$KS_B64" ]; then echo "$KS_B64" | base64 -d > android/upload.jks; fi
+      - name: Build release bundle (.aab)
+        working-directory: android
+        env:
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          [ -f upload.jks ] || { echo "::error::Secret ANDROID_KEYSTORE_BASE64 is missing in this repo"; exit 1; }
+          ./gradlew bundleRelease -Pandroid.injected.signing.store.file=$PWD/upload.jks -Pandroid.injected.signing.store.password="$KS_PASS" -Pandroid.injected.signing.key.alias="$KEY_ALIAS" -Pandroid.injected.signing.key.password="$KEY_PASS"
+      - if: always()
+        run: rm -f android/upload.jks
+      - name: Keep the signed .aab on branch builds (for the Play Console upload)
+        run: |
+          AAB=$(ls android/app/build/outputs/bundle/release/*.aab | head -1)
+          mkdir -p /tmp/out && cp "$AAB" /tmp/out/qader-${{ github.run_number }}.aab
+          sha256sum /tmp/out/*.aab > /tmp/out/SHA256.txt
+          cd /tmp/out && git init -q -b builds
+          git -c user.name=qader-build -c user.email=build@shefra360.com add .
+          git -c user.name=qader-build -c user.email=build@shefra360.com commit -qm "Qader Android build ${{ github.run_number }} from ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}" builds

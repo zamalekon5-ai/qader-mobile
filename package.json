@@ -1,0 +1,15 @@
+{
+  "name": "qader-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Qader (قادر) native shell for Google Play / App Store — loads https://qader.shefra360.com. By Shefra360.",
+  "scripts": {
+    "sync": "npx cap sync"
+  },
+  "devDependencies": {
+    "@capacitor/android": "8.6.2",
+    "@capacitor/cli": "8.6.2",
+    "@capacitor/core": "8.6.2",
+    "@capacitor/ios": "8.6.2"
+  }
+}

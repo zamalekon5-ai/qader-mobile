@@ -1,0 +1,19 @@
+{
+  "appId": "com.shefra360.qader",
+  "appName": "قادر",
+  "webDir": "www",
+  "server": {
+    "url": "https://qader.shefra360.com",
+    "androidScheme": "https",
+    "allowNavigation": [
+      "qader.shefra360.com"
+    ]
+  },
+  "android": {
+    "backgroundColor": "#f3f6ff"
+  },
+  "ios": {
+    "backgroundColor": "#f3f6ff",
+    "contentInset": "automatic"
+  }
+}
