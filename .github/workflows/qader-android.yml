@@ -6,6 +6,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,3 +40,11 @@ jobs:
             android/app/build/outputs/apk/debug/*.apk
       - if: always()
         run: rm -f android/upload.jks
+      - name: Put the signed .aab on branch qader-builds (for the Play upload)
+        if: success()
+        run: |
+          ls android/app/build/outputs/bundle/release/*.aab
+          mkdir -p /tmp/qader-out && cp android/app/build/outputs/bundle/release/*.aab /tmp/qader-out/qader-${{ github.run_number }}.aab
+          cd /tmp/qader-out && git init -q -b qader-builds && git add *.aab
+          git -c user.name=qader-build -c user.email=build@shefra360.com commit -qm "Qader Android build ${{ github.run_number }} from ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" qader-builds
